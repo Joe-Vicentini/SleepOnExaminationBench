@@ -9,7 +9,6 @@ end
 
 local function enableExaminationBenchSleep(spriteManager)
     local benches = {}
-    local bedType
 
     local function inspectSprite(sprite)
         if not sprite then return end
@@ -17,11 +16,6 @@ local function enableExaminationBenchSleep(spriteManager)
         local fullName, name = furnitureName(properties)
         if fullName == "examination bench" or name == "examination bench" then
             benches[sprite] = properties
-        elseif fullName == "hospital gurney" or fullName == "medical gurney" or name == "gurney" or name == "hospital gurney" then
-            local quality = properties:get("BedType")
-            if properties:has(IsoFlagType.bed) and quality and quality ~= "" then
-                bedType = quality
-            end
         end
     end
 
@@ -34,7 +28,7 @@ local function enableExaminationBenchSleep(spriteManager)
     end)
 
     -- Some game versions do not expose Java map iterators to Lua.
-    if not enumerated or not next(benches) or not bedType then
+    if not enumerated or not next(benches) then
         for sheet = 1, 4 do
             local prefix = string.format("location_community_medical_%02d_", sheet)
             for i = 0, 255 do
@@ -43,11 +37,9 @@ local function enableExaminationBenchSleep(spriteManager)
         end
     end
 
-    -- Never skip the bed flag just because the gurney lookup failed.
-    bedType = bedType or "average"
     for _, properties in pairs(benches) do
         properties:set(IsoFlagType.bed)
-        properties:set("BedType", bedType)
+        properties:set("BedType", "averageBed")
         properties:CreateKeySet()
     end
 end
