@@ -1,15 +1,9 @@
 require "ISUI/ISWorldObjectContextMenu"
 
-local originalChairCheck = ISWorldObjectContextMenu.chairCheck
-
-ISWorldObjectContextMenu.chairCheck = function(bed)
-    if bed then
-        local spriteName = bed:getSpriteName()
-        local properties = bed:getProperties()
-        if spriteName and string.match(spriteName, "^location_community_medical_01_%d+$") and properties
-            and properties:get("GroupName") == "Patient" and properties:get("CustomName") == "Chair" then
-            return false
-        end
-    end
-    return originalChairCheck(bed)
+-- Examination benches are vanilla beds, but their Patient Chair name
+-- is rejected by the native chair check unless Patient is an exception.
+local goodList = ISWorldObjectContextMenu.chairCheckList.goodList
+for _, group in ipairs(goodList) do
+    if group == "Patient" then return end
 end
+table.insert(goodList, "Patient")
