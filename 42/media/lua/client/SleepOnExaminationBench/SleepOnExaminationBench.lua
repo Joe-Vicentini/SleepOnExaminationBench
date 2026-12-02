@@ -57,7 +57,8 @@ local function addSleepOption(playerIndex, context, worldobjects, test)
         menu = context:getSubMenu(parent.subOption) or context
     end
     local text = getText("ContextMenu_Sleep")
-    if menu:getOptionFromName(text) then return end
+    -- Prefer an existing vanilla Sleep option, even if it is disabled.
+    if context:getOptionFromName(text) or menu:getOptionFromName(text) then return end
 
     local option
     if player:isSittingOnFurniture() and player:isSitOnFurnitureObject(bench) then
