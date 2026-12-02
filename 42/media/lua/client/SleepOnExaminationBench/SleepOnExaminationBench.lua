@@ -1,27 +1,11 @@
 require "ISUI/ISWorldObjectContextMenu"
 
 local function isExaminationBench(object)
-    local spriteName = object:getSpriteName()
-    if not spriteName or not string.match(spriteName, "^location_community_medical_01_%d+$") then return false end
-    local properties = object:getProperties()
+    local sprite = object:getSprite()
+    local name = sprite and sprite:getName()
+    if not name or not string.match(name, "^location_community_medical_01_%d+$") then return false end
+    local properties = sprite:getProperties()
     return properties and properties:get("GroupName") == "Patient" and properties:get("CustomName") == "Chair"
-end
-
-local function findBench(worldobjects)
-    for _, object in ipairs(worldobjects) do
-        if isExaminationBench(object) then return object end
-    end
-    -- Right-click may return a different object on the same square.
-    for _, object in ipairs(worldobjects) do
-        local square = object:getSquare()
-        if square then
-            local objects = square:getObjects()
-            for i = 0, objects:size() - 1 do
-                local candidate = objects:get(i)
-                if isExaminationBench(candidate) then return candidate end
-            end
-        end
-    end
 end
 
 local function sleepRestriction(player)
@@ -42,30 +26,36 @@ local function sleepRestriction(player)
     end
 end
 
-local function addSleepOption(playerIndex, context, worldobjects, test)
-    if test then return end
-    local bench = findBench(worldobjects)
+local function addSleepOption(data)
+    local bench
+    for _, object in ipairs(data.objects) do
+        if isExaminationBench(object) then
+            bench = object
+            break
+        end
+    end
     if not bench then return end
-    local player = getSpecificPlayer(playerIndex)
+    local player = data.player
     if not player or player:getVehicle() then return end
     if isClient() and not getServerOptions():getBoolean("SleepAllowed") then return end
+    if data.test then return true end
 
-    -- Use the existing furniture submenu when present; otherwise use the main menu.
+    local context = data.context
     local menu = context
     local parent = context:getOptionFromName(bench:getTileName())
     if parent and parent.subOption then
         menu = context:getSubMenu(parent.subOption) or context
     end
     local text = getText("ContextMenu_Sleep")
-    -- Prefer an existing vanilla Sleep option, even if it is disabled.
     if context:getOptionFromName(text) or menu:getOptionFromName(text) then return end
 
     local option
     if player:isSittingOnFurniture() and player:isSitOnFurnitureObject(bench) then
-        option = menu:addOption(text, bench, ISWorldObjectContextMenu.onSleep, playerIndex)
+        option = menu:addOption(text, bench, ISWorldObjectContextMenu.onSleep, data.playerNum)
     else
-        option = menu:addGetUpOption(text, bench, ISWorldObjectContextMenu.onSleep, playerIndex)
+        option = menu:addGetUpOption(text, bench, ISWorldObjectContextMenu.onSleep, data.playerNum)
     end
+    if not option then return end
     local reason = sleepRestriction(player)
     if reason then option.notAvailable = true end
     local tooltip = ISWorldObjectContextMenu.addToolTip()
@@ -75,4 +65,25 @@ local function addSleepOption(playerIndex, context, worldobjects, test)
     option.toolTip = tooltip
 end
 
-Events.OnFillWorldObjectContextMenu.Add(addSleepOption)
+-- Build 42's world-menu elements run after the Java-generated menu and receive
+-- the expanded list of clicked-square objects, even if OnFill is skipped.
+local function registerMenuElement()
+    if not ISWorldMenuElements then return end
+    ISWorldMenuElements.SleepOnExaminationBench = function()
+        local element = ISMenuElement.new()
+        element.zIndex = 10000
+        element.createMenu = function(data)
+            local ok, result = pcall(addSleepOption, data)
+            if not ok then
+                print("[SleepOnExaminationBench] Menu error: " .. tostring(result))
+                return false
+            end
+            return result
+        end
+        print("[SleepOnExaminationBench] World menu element initialized")
+        return element
+    end
+end
+
+registerMenuElement()
+Events.OnGameBoot.Add(registerMenuElement)
