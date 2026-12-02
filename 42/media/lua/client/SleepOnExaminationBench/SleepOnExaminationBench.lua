@@ -1,10 +1,13 @@
 require "ISUI/ISWorldObjectContextMenu"
 
 local function isExaminationBench(object)
-    local sprite = object:getSprite()
-    local name = sprite and sprite:getName()
-    if not name or not string.match(name, "^location_community_medical_01_%d+$") then return false end
-    local properties = sprite:getProperties()
+    if not object or not instanceof(object, "IsoObject") then return false end
+    local name = tostring(object:getSpriteName())
+    if name == "location_community_medical_01_4" or name == "location_community_medical_01_6" or name == "location_community_medical_01_7" then
+        return true
+    end
+    if not string.match(name, "^location_community_medical_01_%d+$") then return false end
+    local properties = object:getProperties()
     return properties and properties:get("GroupName") == "Patient" and properties:get("CustomName") == "Chair"
 end
 
@@ -26,64 +29,46 @@ local function sleepRestriction(player)
     end
 end
 
-local function addSleepOption(data)
-    local bench
-    for _, object in ipairs(data.objects) do
-        if isExaminationBench(object) then
-            bench = object
-            break
-        end
-    end
-    if not bench then return end
-    local player = data.player
+local function addSleepOption(context, playerIndex)
+    local player = getSpecificPlayer(playerIndex)
     if not player or player:getVehicle() then return end
     if isClient() and not getServerOptions():getBoolean("SleepAllowed") then return end
-    if data.test then return true end
+    local sleepText = getText("ContextMenu_Sleep")
+    if context:getOptionFromName(sleepText) then return end
 
-    local context = data.context
-    local menu = context
-    local parent = context:getOptionFromName(bench:getTileName())
-    if parent and parent.subOption then
-        menu = context:getSubMenu(parent.subOption) or context
-    end
-    local text = getText("ContextMenu_Sleep")
-    if context:getOptionFromName(text) or menu:getOptionFromName(text) then return end
-
-    local option
-    if player:isSittingOnFurniture() and player:isSitOnFurnitureObject(bench) then
-        option = menu:addOption(text, bench, ISWorldObjectContextMenu.onSleep, data.playerNum)
-    else
-        option = menu:addGetUpOption(text, bench, ISWorldObjectContextMenu.onSleep, data.playerNum)
-    end
-    if not option then return end
-    local reason = sleepRestriction(player)
-    if reason then option.notAvailable = true end
-    local tooltip = ISWorldObjectContextMenu.addToolTip()
-    tooltip:setName(getText("ContextMenu_Sleeping"))
-    tooltip.description = getText("Tooltip_BedType", getText("Tooltip_BedType_averageBed"))
-    if reason then tooltip.description = getText(reason) .. " <BR> " .. tooltip.description end
-    option.toolTip = tooltip
-end
-
--- Build 42's world-menu elements run after the Java-generated menu and receive
--- the expanded list of clicked-square objects, even if OnFill is skipped.
-local function registerMenuElement()
-    if not ISWorldMenuElements then return end
-    ISWorldMenuElements.SleepOnExaminationBench = function()
-        local element = ISMenuElement.new()
-        element.zIndex = 10000
-        element.createMenu = function(data)
-            local ok, result = pcall(addSleepOption, data)
-            if not ok then
-                print("[SleepOnExaminationBench] Menu error: " .. tostring(result))
-                return false
+    -- Use the object already selected by vanilla doBedMenu, not the clicked tile list.
+    for _, parent in ipairs(context.options) do
+        local menu = parent.subOption and context:getSubMenu(parent.subOption)
+        local rest = menu and menu:getOptionFromName(getText("ContextMenu_Rest"))
+        if rest then
+            -- addGetUpOption stores the original object in param2 and player in param3.
+            local bench = rest.param2
+            if isExaminationBench(bench) and not menu:getOptionFromName(sleepText) then
+                local reason = sleepRestriction(player)
+                local option = menu:addGetUpOption(sleepText, bench, ISWorldObjectContextMenu.onSleep, playerIndex)
+                if not option then return end
+                if reason then option.notAvailable = true end
+                local tooltip = ISWorldObjectContextMenu.addToolTip()
+                tooltip:setName(getText("ContextMenu_Sleeping"))
+                tooltip.description = getText("Tooltip_BedType", getText("Tooltip_BedType_averageBed"))
+                if reason then tooltip.description = getText(reason) .. " <BR> " .. tooltip.description end
+                option.toolTip = tooltip
+                print("[SleepOnExaminationBench] Added Sleep for " .. tostring(bench:getSpriteName()))
+                return
             end
-            return result
         end
-        print("[SleepOnExaminationBench] World menu element initialized")
-        return element
     end
 end
 
-registerMenuElement()
-Events.OnGameBoot.Add(registerMenuElement)
+-- Inspect the completed vanilla menu, regardless of OnFill event dispatch.
+local originalCreateMenu = ISWorldObjectContextMenu.createMenu
+ISWorldObjectContextMenu.createMenu = function(player, worldobjects, x, y, test)
+    local context = originalCreateMenu(player, worldobjects, x, y, test)
+    if not test and type(context) == "table" then
+        local ok, err = pcall(addSleepOption, context, player)
+        if not ok then print("[SleepOnExaminationBench] Menu error: " .. tostring(err)) end
+    end
+    return context
+end
+
+print("[SleepOnExaminationBench] Rest-target menu hook loaded")
